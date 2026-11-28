@@ -1,7 +1,8 @@
 {
   "scripts": {
     "dev": "millennium-ttc --build dev",
-    "build": "millennium-ttc --build prod"
+    "build": "millennium-ttc --build prod",
+    "test": "node --experimental-strip-types --loader ./tests/api-loader.mjs --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@types/react": "16.14.0",

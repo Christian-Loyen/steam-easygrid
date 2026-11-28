@@ -21,7 +21,7 @@ export function buildStopMenuItem() {
     return <MenuItem onClick={() => { stopRequested = true; }}>Stop</MenuItem>;
 }
 
-async function runStoppable(setStatus: (text: string) => void, job: (onProgress: (current: number, total: number) => void) => Promise<string | void>, backupFirst = true) {
+async function runStoppable(setStatus: (text: string) => void, job: (onProgress: (current: number, total: number, detail?: string) => void) => Promise<string | void>, backupFirst = true) {
     while (runInProgress) {
         stopRequested = true;
         await currentRun?.catch(() => {});
@@ -38,8 +38,11 @@ async function runStoppable(setStatus: (text: string) => void, job: (onProgress:
                 const backupError = await autoBackup();
                 if (backupError) finalText = `Done! (${backupError})`;
             }
-            const jobText = await job((j, total) => setStatus(`Working... (${j}/${total})`));
-            if (jobText) finalText = jobText;
+            const jobText = await job((j, total, detail) => setStatus(`Working... (${j}/${total})${detail ? ` ${detail}` : ""}`));
+            if (jobText) finalText = finalText === "Done!" ? jobText : `${jobText} (${finalText})`;
+        } catch (error) {
+            console.error("[steam-easygrid 4] Operation failed:", error);
+            finalText = `Failed: ${error instanceof Error ? error.message : String(error)}`;
         } finally {
             stopped = stopRequested;
             runInProgress = false;
@@ -99,24 +102,32 @@ function showFinalStatus(setStatus: (text: string) => void, text: string) {
     setTimeout(() => { if (!runInProgress) setStatus("SGDB"); }, 5000);
 }
 
-export async function replaceCollectionImages(currentColl: any, imgTypes: number[], onProgress: (current: number, total: number) => void, forceReplaceCustomImagesOption: boolean | undefined = undefined) {
+export async function replaceCollectionImages(currentColl: any, imgTypes: number[], onProgress: (current: number, total: number, detail?: string) => void, forceReplaceCustomImagesOption: boolean | undefined = undefined) {
     const excludedAppIDs = getExcludedAppIDs();
     let replaceCustomImages = pluginConfig.replace_custom_images;
     if (forceReplaceCustomImagesOption != undefined) {
         replaceCustomImages = forceReplaceCustomImagesOption;
     }
 
+    let unavailable = 0;
     for (let j = 0; j < currentColl.allApps.length; j++) {
         if (stopRequested) break;
         onProgress(j, currentColl.allApps.length);
         const appid = currentColl.allApps[j].appid;
-        if (excludedAppIDs.includes(appid)) continue;
+        if (excludedAppIDs.includes(appid)) {
+            onProgress(j + 1, currentColl.allApps.length);
+            continue;
+        }
         for (const imgType of imgTypes) {
+            if (stopRequested) break;
             if (!replaceCustomImages && GetCustomizationState(appid, imgType)) continue;
-            await applyFirstWorkingImage(appid, imgType);
+            onProgress(j, currentColl.allApps.length, `${IMAGE_TYPE_LABELS[imgType]} (app ${appid})`);
+            if (!await applyFirstWorkingImage(appid, imgType)) unavailable++;
         }
         delete searchCache[appid.toString()];
+        if (!stopRequested) onProgress(j + 1, currentColl.allApps.length);
     }
+    return unavailable ? `Done! ${unavailable} image types unavailable` : undefined;
 }
 
 async function getMissingImageTypes(appid: number): Promise<number[] | undefined> {

@@ -15,12 +15,13 @@ jobs:
           node-version: '22'
       - run: npm install -g pnpm
       - run: pnpm install
+      - run: pnpm test
       - run: pnpm run dev
       - uses: thedoctor0/zip-release@0.7.6
         with:
           type: 'zip'
           filename: '${{ github.event.repository.name }}.zip'
-          exclusions: '/.git/* /.github/* /node_modules/*'
+          exclusions: '/.git/* /.github/* /node_modules/* /tests/*'
       - run: ls -la ${{ github.workspace }}
       - uses: notiz-dev/github-action-json-property@release
         id: version

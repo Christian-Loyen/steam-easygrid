@@ -1,6 +1,7 @@
 import { call_api_backend, download_image, get_image_chunk, cleanup_image, log_frontend, set_icon_from_url, get_icon_path } from "./backend";
 import { refreshAppIconImages } from "./icon-refresh";
 import { pluginConfig, gameIDOverrides, searchCache, imgTypeDict, ICON_IMG_TYPE, SetCustomizationState, persistOverrides, type ImageTypeSubConfig, type PluginConfig } from "./config";
+import { pages } from "./pagination";
 
 export async function fetchEncodedImage(imgURL: string): Promise<string | undefined> {
     const size = await download_image({ a_img_url: imgURL });
@@ -21,10 +22,11 @@ export async function fetchEncodedImage(imgURL: string): Promise<string | undefi
     return parts.join('') || undefined;
 }
 
-export async function callAPI(endpoint: string) {
+export async function callAPI(endpoint: string, failOnError = false) {
     const apiAnswerStr = await call_api_backend({ a_bearer: pluginConfig.api_key, b_endpoint: endpoint });
     if (apiAnswerStr === "") {
         console.log("[steam-easygrid 4] Unsuccessful HTTP request");
+        if (failOnError) throw new Error("SteamGridDB request failed; check the plugin logs");
         return undefined;
     }
     let apiAnswer;
@@ -32,16 +34,23 @@ export async function callAPI(endpoint: string) {
         apiAnswer = JSON.parse(apiAnswerStr);
     } catch (e) {
         console.error("[steam-easygrid 4] Failed to parse API response:", e);
+        if (failOnError) throw new Error("Invalid SteamGridDB response");
         return undefined;
     }
-    if ("http_status" in apiAnswer) {
+    if (!apiAnswer || typeof apiAnswer !== "object") {
+        if (failOnError) throw new Error("Invalid SteamGridDB response");
+        return undefined;
+    } else if ("http_status" in apiAnswer) {
         console.log("[steam-easygrid 4] Unsuccessful API call - HTTP", apiAnswer["http_status"]);
+        if (failOnError && apiAnswer["http_status"] !== 404) throw new Error(`SteamGridDB HTTP ${apiAnswer["http_status"]}`);
         return undefined;
     } else if(!("success" in apiAnswer)) {
         console.log("[steam-easygrid 4] Unsuccessful API call - Malformed answer");
+        if (failOnError) throw new Error("Invalid SteamGridDB response");
         return undefined;
     } else if(!apiAnswer["success"]) {
         console.log("[steam-easygrid 4] Unsuccessful API call - success is false");
+        if (failOnError) throw new Error("SteamGridDB request was unsuccessful");
         return undefined;
     } else {
         console.log("[steam-easygrid 4] Successful API call");
@@ -49,13 +58,13 @@ export async function callAPI(endpoint: string) {
     }
 }
 
-export async function getSteamGridDBId(appId: number): Promise<number | undefined> {
+export async function getSteamGridDBId(appId: number, failOnError = false): Promise<number | undefined> {
     if (appId.toString() in gameIDOverrides) {
         return gameIDOverrides[appId.toString()];
     }
 
     try {
-        const gamesResponse = await callAPI(`games/steam/${appId}`);
+        const gamesResponse = await callAPI(`games/steam/${appId}`, failOnError);
         if (gamesResponse) {
             gameIDOverrides[appId.toString()] = gamesResponse["data"]["id"];
             persistOverrides();
@@ -63,7 +72,7 @@ export async function getSteamGridDBId(appId: number): Promise<number | undefine
         } else if (pluginConfig.display_name_fallback) {
             const currentApp = appStore.allApps.find((x: any) => x.appid === appId);
             if (!currentApp) return undefined;
-            const searchResponse = await callAPI(`search/autocomplete/${encodeURIComponent(currentApp.display_name)}`);
+            const searchResponse = await callAPI(`search/autocomplete/${encodeURIComponent(currentApp.display_name)}`, failOnError);
             if (searchResponse) {
                 if (searchResponse["data"].length > 0) {
                     gameIDOverrides[appId.toString()] = searchResponse["data"][0]["id"];
@@ -75,18 +84,17 @@ export async function getSteamGridDBId(appId: number): Promise<number | undefine
         return undefined;
     } catch (e) {
         console.error("[steam-easygrid 4] Failed to get SteamGridDB ID:", e);
+        if (failOnError) throw e;
         return undefined;
     }
 }
 
-export async function searchAllPages(appId: number, imgType: number, typesOverride: string | undefined) {
-    const gameId = await getSteamGridDBId(appId);
+async function* searchPages(appId: number, imgType: number, typesOverride: string | undefined, failOnError = false): AsyncGenerator<any[]> {
+    const gameId = await getSteamGridDBId(appId, failOnError);
     if (gameId) {
         const imgTypeName = imgTypeDict[imgType];
         const imgSearchTypeName = imgType === 3 ? "grids" : imgTypeName;
         const usedConfig = (pluginConfig[`${imgTypeName}_config` as keyof PluginConfig] as ImageTypeSubConfig);
-        let fullResult: any[] = [];
-
         let mimeList = usedConfig.mimes;
         if (pluginConfig.disable_webp) {
             mimeList = mimeList.replace("image/webp,", "").replace(",image/webp", "");
@@ -101,23 +109,22 @@ export async function searchAllPages(appId: number, imgType: number, typesOverri
             qString += `&dimensions=${usedConfig.dimensions}`;
         }
 
-        let page = 0;
-        while(true) {
-            const searchResult = await callAPI(`${imgSearchTypeName}/game/${gameId}?${qString}&page=${page}`);
-            if (searchResult && searchResult["data"].length > 0) {
-                fullResult = fullResult.concat(searchResult["data"]);
-                if (searchResult["data"].length < 50) {
-                    break;
-                }
-                page++;
-            } else {
-                break;
+        yield* pages(async (page) => {
+            const searchResult = await callAPI(`${imgSearchTypeName}/game/${gameId}?${qString}&page=${page}`, failOnError);
+            if (!searchResult || !Array.isArray(searchResult.data)) {
+                if (failOnError) throw new Error(`SteamGridDB search failed for app ${appId}, ${imgTypeName}`);
+                console.error("[steam-easygrid 4] Invalid or failed search response for", appId, imgTypeName);
+                return [];
             }
-        }
-
-        return fullResult;
+            return searchResult.data;
+        });
     }
-    return [];
+}
+
+export async function searchAllPages(appId: number, imgType: number, typesOverride: string | undefined) {
+    const results: any[] = [];
+    for await (const page of searchPages(appId, imgType, typesOverride)) results.push(...page);
+    return results;
 }
 
 function orderSearchDataByAuthors(searchData: any[]): any[] {
@@ -225,26 +232,41 @@ export async function applyIconFromUrl(appId: number, imgURL: string): Promise<b
 }
 
 export async function applyFirstWorkingImage(appId: number, imgType: number): Promise<boolean> {
-    const gameId = await getSteamGridDBId(appId);
+    const gameId = await getSteamGridDBId(appId, true);
     if (!gameId) return false;
 
-    const searchResults = await getSearchData(appId, imgType);
-    if (!searchResults?.length) return false;
-
-    for (const item of searchResults) {
-        if (imgType === ICON_IMG_TYPE) {
-            if (await applyIconFromUrl(appId, item.url)) {
+    async function applyResults(searchResults: any[]): Promise<boolean> {
+        for (const item of searchResults) {
+            if (imgType === ICON_IMG_TYPE) {
+                if (await applyIconFromUrl(appId, item.url)) {
+                    SetCustomizationState(appId, imgType, true);
+                    return true;
+                }
+                continue;
+            }
+            const imageData = await fetchEncodedImage(item.url);
+            if (imageData) {
+                await SteamClient.Apps.ClearCustomArtworkForApp(appId, imgType);
+                await SteamClient.Apps.SetCustomArtworkForApp(appId, imageData, getImageExtFromUrl(item.url), imgType);
                 SetCustomizationState(appId, imgType, true);
                 return true;
             }
-            continue;
         }
-        const imageData = await fetchEncodedImage(item.url);
-        if (imageData) {
-            await SteamClient.Apps.ClearCustomArtworkForApp(appId, imgType);
-            SteamClient.Apps.SetCustomArtworkForApp(appId, imageData, getImageExtFromUrl(item.url), imgType);
-            SetCustomizationState(appId, imgType, true);
-            return true;
+        return false;
+    }
+
+    // Author priority needs the complete result set to preserve its global ordering.
+    if (pluginConfig.prioritize_authors.length > 0) {
+        return applyResults(await getSearchData(appId, imgType));
+    }
+
+    const cached = searchCache[appId.toString()]?.[imgTypeDict[imgType]];
+    if (cached) return applyResults(cached);
+
+    const types = pluginConfig.prioritize_animated ? ["animated", "static"] : [undefined];
+    for (const type of types) {
+        for await (const page of searchPages(appId, imgType, type, true)) {
+            if (await applyResults(page)) return true;
         }
     }
     return false;

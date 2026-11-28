@@ -92,6 +92,8 @@ Made with [contrib.rocks](https://contrib.rocks).
 
 - Click the `SGDB` button and select your course of action: replace or reset all Grid images in the collection
 - The progress will be displayed while working
+    - The counter advances after each app; the current image type and app ID are shown while it works
+    - If preferred authors are configured, searches still need to load all results before picking an image
 
 # Using all images from SteamGridDB
 
