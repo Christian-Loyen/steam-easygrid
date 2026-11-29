@@ -6,6 +6,7 @@ import { autoBackup, createBackup, restoreBackup, listBackups, describeBackup, d
 import { openEasyGridForApp, openSGDBWindow, setDesktopPopup } from "./easygrid-modal";
 import { setIconRefreshPopup } from "./icon-refresh";
 import { get_missing_images } from "./backend";
+import { observeNavigation } from "./navigation";
 
 const WaitForElement = async (sel: string, parent = document) => [...(await Millennium.findElement(parent, sel))][0];
 
@@ -520,15 +521,12 @@ export async function OnPopupCreation(popup: any) {
 
     window.__easygrid_mwbm_hooked__ = browser;
     console.log("[steam-easygrid 4] Registering callback");
-    browser.on("finished-request", async (currentURL: any, previousURL: any) => {
-        void currentURL;
-        void previousURL;
-
-        if (MainWindowBrowserManager.m_lastLocation.pathname === "/library/home") {
+    observeNavigation(browser, () => mwbm.m_lastLocation?.pathname, async (path) => {
+        if (path === "/library/home") {
             await renderHomeAndObserve(popup);
-        } else if (MainWindowBrowserManager.m_lastLocation.pathname.startsWith("/library/collection/")) {
+        } else if (path.startsWith("/library/collection/")) {
             await renderCollectionAndObserve(popup);
-        } else if (MainWindowBrowserManager.m_lastLocation.pathname.startsWith("/library/app/")) {
+        } else if (path.startsWith("/library/app/")) {
             await renderAppAndObserve(popup);
         }
     });
