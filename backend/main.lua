@@ -55,32 +55,34 @@ end
 function download_image(a_img_url)
     logger:info("Downloading image " .. a_img_url)
 
-    if img_cache[a_img_url] then
-        os.remove(img_cache[a_img_url])
-        img_cache[a_img_url] = nil
-    end
-
     local tmpfile = make_tmpfile()
+    local download_id = tostring(download_counter)
     local result, err = http.download(a_img_url, tmpfile)
     if not result then
         logger:error("http.download failed: " .. tostring(err))
-        return 0
+        os.remove(tmpfile)
+        return ""
     end
     if result.status ~= 200 then
         logger:error(string.format("Got HTTP %d", result.status))
         os.remove(tmpfile)
-        return 0
+        return ""
     end
 
-    img_cache[a_img_url] = tmpfile
+    if not result.bytes_written or result.bytes_written == 0 then
+        logger:error("Downloaded image is empty: " .. a_img_url)
+        os.remove(tmpfile)
+        return ""
+    end
+    img_cache[download_id] = tmpfile
     logger:info(string.format("Cached %d bytes at %s", result.bytes_written, tmpfile))
-    return result.bytes_written
+    return download_id
 end
 
-function get_image_chunk(a_img_url, b_chunk_index)
-    local path = img_cache[a_img_url]
+function get_image_chunk(a_download_id, b_chunk_index)
+    local path = img_cache[a_download_id]
     if not path then
-        error("No cached image for: " .. a_img_url)
+        error("No cached image for download: " .. tostring(a_download_id))
     end
 
     local f = io.open(path, "rb")
@@ -103,11 +105,11 @@ function get_image_chunk(a_img_url, b_chunk_index)
     return b64
 end
 
-function cleanup_image(a_img_url)
-    if img_cache[a_img_url] then
-        logger:info("Cleaning up: " .. img_cache[a_img_url])
-        os.remove(img_cache[a_img_url])
-        img_cache[a_img_url] = nil
+function cleanup_image(a_download_id)
+    if img_cache[a_download_id] then
+        logger:info("Cleaning up: " .. img_cache[a_download_id])
+        os.remove(img_cache[a_download_id])
+        img_cache[a_download_id] = nil
     end
 end
 
@@ -169,10 +171,10 @@ end
 
 -- ICONS
 
-function set_icon_from_url(a_appid, b_img_url, c_extension)
-    local tmp_path = img_cache[b_img_url]
+function set_icon_from_url(a_appid, b_download_id, c_extension)
+    local tmp_path = img_cache[b_download_id]
     if not tmp_path then
-        logger:error("set_icon_from_url: no cached download for " .. tostring(b_img_url))
+        logger:error("set_icon_from_url: no cached download for " .. tostring(b_download_id))
         return "the downloaded icon is no longer available"
     end
 
@@ -187,7 +189,7 @@ function set_icon_from_url(a_appid, b_img_url, c_extension)
     local ok, reason = icons.write_icon(a_appid, bytes, c_extension)
 
     os.remove(tmp_path)
-    img_cache[b_img_url] = nil
+    img_cache[b_download_id] = nil
 
     if ok then return "" end
     return reason or "the icon could not be written"

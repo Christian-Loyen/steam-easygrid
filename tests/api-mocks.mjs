@@ -20,9 +20,9 @@ export async function call_api_backend({ b_endpoint }) {
     const result = respond(b_endpoint);
     return JSON.stringify(Array.isArray(result) ? { success: true, data: result } : result);
 }
-export async function download_image({ a_img_url }) { calls.downloads.push(a_img_url); return download(a_img_url); }
+export async function download_image({ a_img_url }) { calls.downloads.push(a_img_url); return download(a_img_url) ? "download-1" : ""; }
 export async function get_image_chunk({ b_chunk_index }) { return readChunk(b_chunk_index); }
-export async function cleanup_image({ a_img_url }) { calls.cleaned.push(a_img_url); }
+export async function cleanup_image({ a_download_id }) { calls.cleaned.push(a_download_id); }
 export async function log_frontend() {}
 export async function set_icon_from_url() { return ""; }
 export async function get_icon_path() { return ""; }

@@ -4,14 +4,14 @@ import { pluginConfig, gameIDOverrides, searchCache, imgTypeDict, ICON_IMG_TYPE,
 import { pages } from "./pagination";
 
 export async function fetchEncodedImage(imgURL: string): Promise<string | undefined> {
-    const size = await download_image({ a_img_url: imgURL });
-    if (!size) return undefined;
+    const downloadId = unquoteBackendString(await download_image({ a_img_url: imgURL }));
+    if (!downloadId) return undefined;
 
     try {
         const parts: string[] = [];
         let i = 0;
         while (true) {
-            const rawChunk: string = await get_image_chunk({ a_img_url: imgURL, b_chunk_index: i });
+            const rawChunk: string = await get_image_chunk({ a_download_id: downloadId, b_chunk_index: i });
             const chunk = rawChunk.replace("\"", "").replace("\"", "");
             if (!chunk) {
                 break;
@@ -21,7 +21,7 @@ export async function fetchEncodedImage(imgURL: string): Promise<string | undefi
         }
         return parts.join('') || undefined;
     } finally {
-        await cleanup_image({ a_img_url: imgURL });
+        await cleanup_image({ a_download_id: downloadId });
     }
 }
 
@@ -219,15 +219,19 @@ export function resetShortcutIcon(appId: number) {
 }
 
 export async function applyIconFromUrlWithReason(appId: number, imgURL: string): Promise<string> {
-    const size = await download_image({ a_img_url: imgURL });
-    if (!size) return "the icon could not be downloaded";
+    const downloadId = unquoteBackendString(await download_image({ a_img_url: imgURL }));
+    if (!downloadId) return "the icon could not be downloaded";
 
-    const reason = unquoteBackendString(await set_icon_from_url({ a_appid: appId, b_img_url: imgURL, c_extension: getIconExtFromUrl(imgURL) }));
-    if (reason === "") {
-        await applyShortcutIcon(appId);
-        refreshAppIconImages(appId);
+    try {
+        const reason = unquoteBackendString(await set_icon_from_url({ a_appid: appId, b_download_id: downloadId, c_extension: getIconExtFromUrl(imgURL) }));
+        if (reason === "") {
+            await applyShortcutIcon(appId);
+            refreshAppIconImages(appId);
+        }
+        return reason;
+    } finally {
+        await cleanup_image({ a_download_id: downloadId });
     }
-    return reason;
 }
 
 export async function applyIconFromUrl(appId: number, imgURL: string): Promise<boolean> {

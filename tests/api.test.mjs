@@ -24,7 +24,7 @@ test("cleans up and reports a chunk read failure instead of returning a partial 
         throw new Error("read failed");
     });
     await assert.rejects(fetchEncodedImage("art.png"), /read failed/);
-    assert.deepEqual(calls.cleaned, ["art.png"]);
+    assert.deepEqual(calls.cleaned, ["download-1"]);
 });
 
 test("reports an authentication failure instead of treating it as missing artwork", async () => {
