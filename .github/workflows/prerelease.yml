@@ -16,6 +16,8 @@ jobs:
       - run: npm install -g pnpm
       - run: pnpm install
       - run: pnpm test
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - run: lua5.4 tests/image-chunks.test.lua
       - run: pnpm run dev
       - uses: thedoctor0/zip-release@0.7.6
         with:

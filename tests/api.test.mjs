@@ -1,7 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { applyFirstWorkingImage } from "../frontend/api.ts";
-import { calls, gameIDOverrides, pluginConfig, searchCache, setDownload, setRespond } from "./api-mocks.mjs";
+import { applyFirstWorkingImage, fetchEncodedImage } from "../frontend/api.ts";
+import { calls, gameIDOverrides, pluginConfig, searchCache, setDownload, setReadChunk, setRespond } from "./api-mocks.mjs";
 
 globalThis.SteamClient = { Apps: {
     ClearCustomArtworkForApp: async () => {},
@@ -15,6 +15,16 @@ beforeEach(() => {
     pluginConfig.prioritize_authors = [];
     gameIDOverrides["123"] = 42;
     setDownload(() => 1);
+    setReadChunk((index) => index === 0 ? "YWJj" : "");
+});
+
+test("cleans up and reports a chunk read failure instead of returning a partial image", async () => {
+    setReadChunk((index) => {
+        if (index === 0) return "YWJj";
+        throw new Error("read failed");
+    });
+    await assert.rejects(fetchEncodedImage("art.png"), /read failed/);
+    assert.deepEqual(calls.cleaned, ["art.png"]);
 });
 
 test("reports an authentication failure instead of treating it as missing artwork", async () => {

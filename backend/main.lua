@@ -10,7 +10,8 @@ local fs = require("fs")
 local is_windows = package.config:sub(1, 1) == "\\"
 
 local img_cache = {}
-local CHUNK_SIZE = 5 * 1024 * 1024
+-- Align raw chunks to 3 bytes so concatenating their base64 preserves the file.
+local RAW_CHUNK_SIZE = 5 * 1024 * 1024 * 3 / 4
 local download_counter = 0
 
 local function make_tmpfile()
@@ -79,29 +80,26 @@ end
 function get_image_chunk(a_img_url, b_chunk_index)
     local path = img_cache[a_img_url]
     if not path then
-        logger:error("No cached image for: " .. a_img_url)
-        return ""
+        error("No cached image for: " .. a_img_url)
     end
 
     local f = io.open(path, "rb")
     if not f then
-        logger:error("Cannot open cached file: " .. path)
-        return ""
+        error("Cannot open cached file: " .. path)
     end
 
-    local data = f:read("*a")
+    local offset, err = f:seek("set", b_chunk_index * RAW_CHUNK_SIZE)
+    if not offset then
+        f:close()
+        error("Cannot seek cached file: " .. path .. ": " .. tostring(err))
+    end
+    local data, read_err = f:read(RAW_CHUNK_SIZE)
     f:close()
+    if read_err then error("Cannot read cached file: " .. path .. ": " .. tostring(read_err)) end
+    if not data or #data == 0 then return "" end
 
-    local b64_full = utils.base64_encode(data)
-
-    local offset = b_chunk_index * CHUNK_SIZE
-    local b64 = b64_full:sub(offset + 1, offset + CHUNK_SIZE)
-
-    if #b64 == 0 then
-        return ""
-    end
-
-    logger:info(string.format("Chunk %d: %d b64 chars (total: %d)", b_chunk_index, #b64, #b64_full))
+    local b64 = utils.base64_encode(data)
+    logger:info(string.format("Chunk %d: %d b64 chars", b_chunk_index, #b64))
     return b64
 end
 

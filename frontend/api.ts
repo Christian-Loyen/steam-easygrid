@@ -7,19 +7,22 @@ export async function fetchEncodedImage(imgURL: string): Promise<string | undefi
     const size = await download_image({ a_img_url: imgURL });
     if (!size) return undefined;
 
-    const parts: string[] = [];
-    let i = 0;
-    while (true) {
-        const rawChunk: string = await get_image_chunk({ a_img_url: imgURL, b_chunk_index: i });
-        const chunk = rawChunk.replace("\"", "").replace("\"", "");
-        if (!chunk) {
-            break;
+    try {
+        const parts: string[] = [];
+        let i = 0;
+        while (true) {
+            const rawChunk: string = await get_image_chunk({ a_img_url: imgURL, b_chunk_index: i });
+            const chunk = rawChunk.replace("\"", "").replace("\"", "");
+            if (!chunk) {
+                break;
+            }
+            parts.push(chunk);
+            i++;
         }
-        parts.push(chunk);
-        i++;
+        return parts.join('') || undefined;
+    } finally {
+        await cleanup_image({ a_img_url: imgURL });
     }
-    await cleanup_image({ a_img_url: imgURL });
-    return parts.join('') || undefined;
 }
 
 export async function callAPI(endpoint: string, failOnError = false) {
